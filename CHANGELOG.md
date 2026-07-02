@@ -1,3 +1,7 @@
+# 1.0.3
+
+- Fix URL parser to support `youtube.com/live/VIDEO_ID` format (live streams now play correctly).
+
 # 1.0.2
 
 - Remove all hardcoded branding — player is now fully neutral by default (no text, no watermark).

@@ -25,5 +25,13 @@ String extractYoutubeVideoId(String url) {
     }
   }
 
+  // Handles: youtube.com/live/VIDEO_ID
+  if (uri.pathSegments.contains('live')) {
+    final index = uri.pathSegments.indexOf('live');
+    if (uri.pathSegments.length > index + 1) {
+      return uri.pathSegments[index + 1];
+    }
+  }
+
   return url.trim();
 }
