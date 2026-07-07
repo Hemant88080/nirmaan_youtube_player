@@ -84,7 +84,7 @@ const _demoVideos = [
     id: '2',
     title: 'Dart in 100 Seconds',
     subtitle: 'Fireship · YouTube',
-    youtubeUrl: 'https://www.youtube.com/watch?v=NF2Rb3HTAH8',
+    youtubeUrl: 'https://www.youtube.com/watch?v=vAoB4VbhRzM',
     thumbnailUrl: 'https://img.youtube.com/vi/NF2Rb3HTAH8/hqdefault.jpg',
   ),
   _DemoVideo(
