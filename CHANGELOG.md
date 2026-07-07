@@ -1,3 +1,9 @@
+# 1.0.4
+
+- Remove Web from declared platforms. Offline download requires `path_provider`
+  which does not support Web, making the Web claim inaccurate. YouTube playback
+  on Web still works if you use the package in a web project directly.
+
 # 1.0.3
 
 - Fix URL parser to support `youtube.com/live/VIDEO_ID` format (live streams now play correctly).

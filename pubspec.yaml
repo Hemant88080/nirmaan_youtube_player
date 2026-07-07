@@ -1,6 +1,6 @@
   name: nirmaan_youtube_player
-  description: Cross-platform Flutter player for YouTube embeds and authorized offline video playback on Android, iOS, macOS, Windows, and web.
-  version: 1.0.3
+  description: Cross-platform Flutter player for YouTube embeds and authorized offline video playback on Android, iOS, macOS, and Windows.
+  version: 1.0.4
 
   homepage: https://github.com/Hemant88080/nirmaan_youtube_player
   repository: https://github.com/Hemant88080/nirmaan_youtube_player
@@ -21,7 +21,6 @@
     android:
     ios:
     macos:
-    web:
     windows:
 
   dependencies:
