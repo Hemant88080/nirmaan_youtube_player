@@ -2,17 +2,17 @@
 
 [![pub package](https://img.shields.io/pub/v/nirmaan_youtube_player.svg)](https://pub.dev/packages/nirmaan_youtube_player)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Windows%20%7C%20Web-4CAF50.svg)](#platform-support)
+[![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Windows-4CAF50.svg)](#platform-support)
 
-A Flutter package for presenting YouTube embeds and locally stored video in a consistent, branded player experience across Android, iOS, macOS, Windows, and web.
+A Flutter package for presenting YouTube embeds and locally stored video in a consistent player experience across Android, iOS, macOS, and Windows.
 
 > **Use responsibly:** Only play or download video that you own or are explicitly authorised to use. This package does not grant rights to access, download, redistribute, or bypass restrictions for third-party content.
 
 ## Highlights
 
-- One player API for Android, iOS, macOS, Windows, and web.
-- YouTube IFrame playback with custom HTML-based controls.
-- Local MP4 playback on Android, iOS, macOS, and Windows.
+- One player API for Android, iOS, macOS, and Windows.
+- YouTube IFrame playback with custom HTML-based controls — no YouTube branding shown by default.
+- Local MP4 playback on all supported platforms.
 - Offline video manager for starting, cancelling, listing, and removing saved videos.
 - Playback controls for play, pause, seek, mute, speed, fullscreen, and progress.
 - `ValueNotifier`-based controller — no GetX knowledge is required in the host app.
@@ -21,13 +21,13 @@ A Flutter package for presenting YouTube embeds and locally stored video in a co
 
 ## Platform support
 
-| Capability | Android | iOS | macOS | Windows | Web |
-|---|:---:|:---:|:---:|:---:|:---:|
-| YouTube playback | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Local MP4 playback | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Offline download management | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Native / browser fullscreen | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Controller commands | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Capability | Android | iOS | macOS | Windows |
+|---|:---:|:---:|:---:|:---:|
+| YouTube playback (live + VOD) | ✅ | ✅ | ✅ | ✅ |
+| Local MP4 playback | ✅ | ✅ | ✅ | ✅ |
+| Offline download management | ✅ | ✅ | ✅ | ✅ |
+| Native fullscreen | ✅ | ✅ | ✅ | ✅ |
+| Controller commands | ✅ | ✅ | ✅ | ✅ |
 
 ## Installation
 
@@ -37,7 +37,7 @@ Use this after the package has been published:
 
 ```yaml
 dependencies:
-  nirmaan_youtube_player: ^1.0.0
+  nirmaan_youtube_player: ^1.0.4
 ```
 
 ### From GitHub
@@ -124,6 +124,7 @@ https://www.youtube.com/watch?v=VIDEO_ID
 https://youtu.be/VIDEO_ID
 https://www.youtube.com/embed/VIDEO_ID
 https://www.youtube.com/shorts/VIDEO_ID
+https://www.youtube.com/live/VIDEO_ID
 ```
 
 ## Complete example application
@@ -320,11 +321,7 @@ Use a macOS deployment target of **10.14 or higher**.
 
 ### Windows
 
-No code configuration is required. The machine running the app must have the Microsoft Edge **WebView2 Runtime** available.
-
-### Web
-
-No extra configuration is needed for online playback. Local-file playback and download management are not supported in browsers.
+No code configuration is required. The machine running the app must have the Microsoft Edge **WebView2 Runtime** available. Windows 11 and up-to-date Windows 10 include it by default. For older machines, install it from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Customisation
 
