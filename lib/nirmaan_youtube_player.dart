@@ -37,11 +37,17 @@ export 'src/html/nirmaan_player_icons.dart';
 // ── Offline data model ────────────────────────────────────────────────────────
 export 'src/models/offline_lecture.dart';
 
+// ── Reactive collections used by NirmaanDownloadService ──────────────────────
+export 'src/reactive/reactive_types.dart';
+
 // ── URL utility ───────────────────────────────────────────────────────────────
 export 'src/parser/youtube_url_parser.dart';
 
 // ── Download service (+ YoutubeDownloadService typedef for compat) ────────────
 export 'src/services/nirmaan_download_service.dart';
+
+// ── Typed download failures (onError / service.errors) ───────────────────────
+export 'src/services/nirmaan_download_error.dart';
 
 // ── buildPlatformYoutubePlayer (platform-conditional) ────────────────────────
 //    Web   → iframe + postMessage

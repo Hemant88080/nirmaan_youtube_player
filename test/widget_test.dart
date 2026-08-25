@@ -29,6 +29,13 @@ void main() {
         ),
         'dQw4w9WgXcQ',
       );
+
+      expect(
+        extractYoutubeVideoId(
+          'https://www.youtube.com/live/dQw4w9WgXcQ?si=abc123',
+        ),
+        'dQw4w9WgXcQ',
+      );
     });
   });
 }

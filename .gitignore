@@ -61,3 +61,6 @@ build/
 **/.cxx/
 **/.gradle/
 **/xcuserdata/
+
+# Private local working notes — never committed, never published
+PROJECT_CONTEXT.md

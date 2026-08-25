@@ -200,7 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Expanded(
                       child: Text(
                         'Tap a video to play online.\n'
-                            'Use the download button inside the player to save for offline.',
+                        'Use the download button inside the player to save for offline.',
                         style: TextStyle(
                           fontSize: 13,
                           color: Color(0xff4C46B6),
@@ -220,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
-                    (context, i) {
+                (context, i) {
                   final v = _demoVideos[i];
                   final isDownloaded = _svc.hasDownloadedSync(v.id);
 
@@ -462,6 +462,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
       courseTitle: 'Demo',
       thumbnailUrl: widget.video.thumbnailUrl,
       duration: '--',
+      onError: _showDownloadError,
+    );
+  }
+
+  /// The package reports *why* a download failed; turning that into user-facing
+  /// copy is the app's job, because only the app knows its tone and language.
+  void _showDownloadError(NirmaanDownloadError error) {
+    if (!mounted) return;
+
+    final message = switch (error.kind) {
+      NirmaanDownloadErrorKind.network =>
+        'No internet connection. Check your network and try again.',
+      NirmaanDownloadErrorKind.timeout =>
+        'The download timed out. Try again on a stronger connection.',
+      NirmaanDownloadErrorKind.videoUnavailable =>
+        'This video is not available for download.',
+      NirmaanDownloadErrorKind.noStreamAvailable =>
+        'No downloadable version of this video exists.',
+      NirmaanDownloadErrorKind.storage => 'Not enough space on your device.',
+      NirmaanDownloadErrorKind.rateLimited =>
+        'Too many requests right now. Please wait a moment.',
+      NirmaanDownloadErrorKind.httpError ||
+      NirmaanDownloadErrorKind.unknown =>
+        'The download failed. Please try again.',
+    };
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: error.isRetryable
+            ? SnackBarAction(label: 'Retry', onPressed: _startDownload)
+            : null,
+      ),
     );
   }
 
@@ -630,8 +663,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       _isDownloaded
                           ? 'Saved for Offline'
                           : _isDownloading
-                          ? 'Downloading…'
-                          : 'Download for Offline',
+                              ? 'Downloading…'
+                              : 'Download for Offline',
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -642,8 +675,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       _isDownloaded
                           ? 'Playing from device storage when offline mode active'
                           : _isDownloading
-                          ? 'You can still watch online while downloading'
-                          : 'Save to watch without internet connection',
+                              ? 'You can still watch online while downloading'
+                              : 'Save to watch without internet connection',
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.grey.shade600,
@@ -671,7 +704,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             const SizedBox(height: 6),
             Text(
               '${(_progress * 100).toStringAsFixed(0)}%  —  '
-                  'Do not close the app',
+              'Do not close the app',
               style: TextStyle(
                 fontSize: 11,
                 color: Colors.grey.shade600,

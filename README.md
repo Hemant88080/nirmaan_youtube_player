@@ -6,7 +6,7 @@
 
 A Flutter package for presenting YouTube embeds and locally stored video in a consistent player experience across Android, iOS, macOS, and Windows.
 
-> **Use responsibly:** Only play or download video that you own or are explicitly authorised to use. This package does not grant rights to access, download, redistribute, or bypass restrictions for third-party content.
+> **Use responsibly:** Only play or download video that you own or are explicitly authorised to use. This package does not grant rights to access, download, redistribute, or bypass restrictions for third-party content. See the full [Legal notice](#legal-notice-and-responsible-use) before shipping an app with this package.
 
 ## Highlights
 
@@ -15,9 +15,9 @@ A Flutter package for presenting YouTube embeds and locally stored video in a co
 - Local MP4 playback on all supported platforms.
 - Offline video manager for starting, cancelling, listing, and removing saved videos.
 - Playback controls for play, pause, seek, mute, speed, fullscreen, and progress.
-- `ValueNotifier`-based controller — no GetX knowledge is required in the host app.
+- `ValueNotifier`-based controller — plain Flutter patterns, nothing extra to learn.
 - Customisable offline-player icons and HTML player appearance.
-- Offline download metadata persisted with `GetStorage`.
+- Offline video metadata persisted in app-managed storage automatically.
 
 ## Platform support
 
@@ -37,7 +37,7 @@ Use this after the package has been published:
 
 ```yaml
 dependencies:
-  nirmaan_youtube_player: ^1.0.4
+  nirmaan_youtube_player: ^2.1.0
 ```
 
 ### From GitHub
@@ -190,6 +190,80 @@ buildPlatformYoutubePlayer(
   localVideoPath: localPath,
 );
 ```
+
+### Handle download failures
+
+A failed download resolves to `null`. To find out **why** it failed, pass
+`onError`:
+
+```dart
+await service.downloadYoutubeVideo(
+  youtubeUrl: 'https://www.youtube.com/watch?v=YOUR_VIDEO_ID',
+  lectureId: 'lesson-42',
+  // ...
+  onError: (NirmaanDownloadError error) {
+    final message = switch (error.kind) {
+      NirmaanDownloadErrorKind.network => 'No internet connection.',
+      NirmaanDownloadErrorKind.timeout => 'The download timed out.',
+      NirmaanDownloadErrorKind.videoUnavailable => 'This video is unavailable.',
+      NirmaanDownloadErrorKind.storage => 'Not enough space on your device.',
+      _ => 'The download failed.',
+    };
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: error.isRetryable
+            ? SnackBarAction(label: 'Retry', onPressed: _startDownload)
+            : null,
+      ),
+    );
+  },
+);
+```
+
+`error.message` is developer-facing detail for your logs — show your own
+localised copy to users, driven by `error.kind`.
+
+`error.isRetryable` is `true` for transient conditions (connectivity, timeouts,
+throttling, server-side HTTP failures) and `false` where a retry cannot help,
+such as a private video or a full disk.
+
+**Cancelling is not a failure.** `cancelDownload()` fires no `onError` and
+records no error, so a `null` return with no recorded error means the user
+cancelled.
+
+#### Per-item error state in a list
+
+For a course screen where each row needs its own "failed — retry" state, listen
+to the `errors` map instead. It works exactly like `downloadProgress` and
+`downloading`:
+
+```dart
+StreamBuilder<Map<String, NirmaanDownloadError>>(
+  stream: service.errors.stream,
+  builder: (context, snapshot) {
+    final error = service.errorFor(lecture.id);
+    if (error == null) return DownloadButton(lecture: lecture);
+    return RetryRow(showRetry: error.isRetryable);
+  },
+)
+```
+
+Entries clear automatically when that download is retried, succeeds, or is
+deleted. Clear one manually with `service.clearError(lectureId)`, or all of
+them with `service.clearAllErrors()`.
+
+| `NirmaanDownloadErrorKind` | Meaning | Retryable |
+|---|---|:---:|
+| `network` | No connectivity, DNS failure, or the socket dropped | ✅ |
+| `timeout` | Connect timed out, or the transfer stalled | ✅ |
+| `rateLimited` | YouTube is throttling this client | ✅ |
+| `httpError` | Non-2xx from the CDN — see `statusCode` | 403/408/429/5xx |
+| `videoUnavailable` | Private, deleted, region-locked, or age-restricted | ❌ |
+| `noStreamAvailable` | The manifest exposed nothing downloadable | ❌ |
+| `storage` | Disk full, permission denied, or no documents directory | ❌ |
+| `unknown` | Unclassified — inspect `error.cause` | ❌ |
 
 ### Manage saved videos
 
@@ -375,6 +449,7 @@ final html = buildNirmaanYoutubeHtml(
 | `buildPlatformYoutubePlayer(...)` | Builds the correct player implementation for the current platform. |
 | `NirmaanYoutubeController` | Sends playback commands and exposes `NirmaanYoutubeValue`. |
 | `NirmaanDownloadService` | Starts, tracks, cancels, lists, and removes offline downloads. |
+| `NirmaanDownloadError` / `NirmaanDownloadErrorKind` | Describes why a download failed, and whether retrying is worthwhile. |
 | `OfflineLecture` | Model for persisted offline-video metadata. |
 | `extractYoutubeVideoId(url)` | Extracts a YouTube video ID from a supported URL format. |
 | `NirmaanPlayerIcons` | Replaces selected offline-player icons. |
@@ -411,7 +486,12 @@ debugPrint(path ?? 'File is not available');
 
 ### A download fails
 
-Confirm that the URL is valid, the device has network access, and you are authorised to download the content. Availability may vary according to the source, the video's own restrictions, and the platform.
+Pass `onError` (see [Handle download failures](#handle-download-failures)) and
+inspect `error.kind` — it distinguishes a connectivity problem from an
+unavailable video from a full disk. `error.cause` carries the original
+exception for your logs.
+
+Otherwise, confirm that the URL is valid, the device has network access, and you are authorised to download the content. Availability may vary according to the source, the video's own restrictions, and the platform.
 
 ## Development
 
@@ -422,6 +502,56 @@ flutter analyze
 flutter test
 dart pub publish --dry-run
 ```
+
+## Legal notice and responsible use
+
+Read this section before shipping an application that uses this package.
+
+### Independence
+
+This is an independent open-source project. It is **not affiliated with, endorsed by,
+or sponsored by YouTube, Google LLC, or any of their subsidiaries**. "YouTube" is a
+trademark of Google LLC and is used here only to describe compatibility.
+
+### Online playback
+
+Online playback is delivered through **YouTube's official IFrame Player API**, which
+is the mechanism YouTube provides for embedding videos in third-party applications.
+Your application must still comply with the
+[YouTube Terms of Service](https://www.youtube.com/t/terms) and the
+[YouTube API Services Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service),
+including their rules on embedding, advertising, and content presentation.
+
+### Offline download
+
+The download capability is a **technical tool intended only for content you have the
+legal right to store offline** — for example:
+
+- videos you created and uploaded yourself;
+- videos for which you hold a written licence or the copyright owner's explicit permission;
+- content distributed under a licence that permits offline copies.
+
+Downloading YouTube content **without such rights may violate the YouTube Terms of
+Service and copyright law in your jurisdiction**. This package does not verify
+ownership or licences — that responsibility rests entirely with the application
+developer and the end user. The package does not circumvent DRM, encryption, or any
+technical protection measure; it cannot and does not download DRM-protected content.
+
+### Your responsibilities as an app developer
+
+1. Ensure every video offered for download in your app is content you are authorised to distribute offline.
+2. Present your own terms of use to your end users where appropriate.
+3. Monitor changes to YouTube's terms and applicable law; if a service's terms change, update or disable affected features in your app.
+4. Do not use this package to build products whose primary purpose is unauthorised downloading of third-party content.
+
+### No warranty and no liability
+
+This software is provided **"as is"**, without warranty of any kind, as stated in the
+[LICENSE](LICENSE). The authors and contributors accept **no liability for any misuse
+of this package or for any violation of third-party terms or laws committed by
+applications that embed it**. If any part of this package conflicts with the law in
+your jurisdiction or with the terms of a service you use it with, you must not use
+that part.
 
 ## Issues and contributions
 

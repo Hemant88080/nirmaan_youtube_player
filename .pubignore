@@ -23,3 +23,6 @@ pubspec.lock
 /example/macos/Flutter/ephemeral/
 /example/windows/flutter/ephemeral/
 /example/linux/flutter/ephemeral/
+
+# Private local working notes
+PROJECT_CONTEXT.md
