@@ -70,6 +70,18 @@ class NirmaanYoutubeHtmlConfig {
 
   /// Behaviour.
   final int autoHideControlsMs;
+
+  /// How long controls stay up after the viewer pauses, in milliseconds.
+  ///
+  /// Pausing to read a slide or take notes is the common case, so the controls
+  /// clear off the frame rather than sitting there indefinitely. Tapping brings
+  /// them back.
+  ///
+  /// Set to `0` to keep the controls up for as long as playback is paused.
+  /// Playback that has *ended* always keeps them up, regardless of this value,
+  /// so the replay button stays reachable.
+  final int pausedAutoHideControlsMs;
+
   final int seekStepSeconds;
   final bool enableKeyboardShortcuts;
   final bool enableDoubleTapSeek;
@@ -119,6 +131,7 @@ class NirmaanYoutubeHtmlConfig {
     this.showFullscreenButton = true,
     this.showDoubleTapSeekOverlay = true,
     this.autoHideControlsMs = 3000,
+    this.pausedAutoHideControlsMs = 2000,
     this.seekStepSeconds = 10,
     this.enableKeyboardShortcuts = true,
     this.enableDoubleTapSeek = true,
@@ -1060,6 +1073,7 @@ String buildNirmaanYoutubeHtml(NirmaanYoutubeHtmlConfig config) {
     var SHOW_DOUBLE_TAP_TOAST = $showDoubleTapSeekOverlay;
 
     var AUTO_HIDE_MS = ${config.autoHideControlsMs};
+    var PAUSED_AUTO_HIDE_MS = ${config.pausedAutoHideControlsMs};
     var SEEK_STEP = ${config.seekStepSeconds};
     var ENABLE_KEYBOARD = $enableKeyboardShortcuts;
     var ENABLE_DOUBLE_TAP = $enableDoubleTapSeek;
@@ -1104,6 +1118,11 @@ String buildNirmaanYoutubeHtml(NirmaanYoutubeHtmlConfig config) {
 
     var player = null;
     var hideTimer = null;
+
+    // Auto-hide while paused only applies to a deliberate pause, never to the
+    // not-yet-started state — otherwise the play button would vanish before the
+    // viewer ever pressed it.
+    var hasPlayed = false;
     var progressTimer = null;
     var seekToastTimer = null;
     var isDragging = false;
@@ -1230,13 +1249,20 @@ String buildNirmaanYoutubeHtml(NirmaanYoutubeHtmlConfig config) {
         clearTimeout(hideTimer);
       }
 
-      if (!state.isPlaying) return;
+      // Paused playback gets its own delay so the frame is left unobstructed.
+      // Before the first play, and once PAUSED_AUTO_HIDE_MS is 0, the controls
+      // stay up. ENDED never reaches here — see onStateChange.
+      var delay = AUTO_HIDE_MS;
+      if (!state.isPlaying) {
+        if (!hasPlayed || PAUSED_AUTO_HIDE_MS <= 0) return;
+        delay = PAUSED_AUTO_HIDE_MS;
+      }
 
       hideTimer = setTimeout(function() {
-        if (state.isPlaying && !isDragging && !speedMenu.classList.contains('show')) {
+        if (!isDragging && !speedMenu.classList.contains('show')) {
           root.classList.add('controls-hidden');
         }
-      }, AUTO_HIDE_MS);
+      }, delay);
     }
 
     function forceShowControls() {
@@ -1638,13 +1664,17 @@ if (command === 'fullscreen') {
           onStateChange: function(event) {
             if (event.data === YT.PlayerState.PLAYING) {
               state.isPlaying = true;
+              hasPlayed = true;
               hideLoading();
               showControlsTemp();
-            } else if (
-              event.data === YT.PlayerState.PAUSED ||
-              event.data === YT.PlayerState.ENDED
-            ) {
+            } else if (event.data === YT.PlayerState.PAUSED) {
               state.isPlaying = false;
+              // Fades the controls out after PAUSED_AUTO_HIDE_MS so the frame is
+              // readable; tapping brings them back.
+              showControlsTemp();
+            } else if (event.data === YT.PlayerState.ENDED) {
+              state.isPlaying = false;
+              // Deliberately kept up: the replay button has to stay reachable.
               forceShowControls();
             } else if (event.data === YT.PlayerState.BUFFERING) {
               loadingLayer.style.display = 'grid';

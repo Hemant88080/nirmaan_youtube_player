@@ -402,6 +402,21 @@ ValueListenableBuilder<NirmaanYoutubeValue>(
 )
 ```
 
+### Controls while paused
+
+Pausing hides the controls after a short delay so the frame is left
+unobstructed — useful when a viewer pauses to read a slide or take notes.
+Tapping the video brings them back.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `autoHideControlsMs` | `3000` | Delay before hiding during playback |
+| `pausedAutoHideControlsMs` | `2000` | Delay before hiding while paused; `0` keeps them up |
+
+Controls are never hidden before the first play, while seeking, or while a menu
+is open. Playback that has **ended** always keeps its controls, so the replay
+button stays reachable.
+
 ## Platform configuration
 
 The package uses a local loopback HTTP server on native platforms to serve the player page and local MP4 content. Complete the relevant setup once in the host application.

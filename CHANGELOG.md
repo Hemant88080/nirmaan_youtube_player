@@ -1,6 +1,23 @@
 # 2.2.0
 
-**Download quality selection, closed captions, and a Material-free package.**
+**Download quality selection, closed captions, controls that clear off a paused
+frame, and a Material-free package.**
+
+### Controls auto-hide while paused
+
+Pausing used to leave the controls on screen indefinitely, covering the frame.
+They now fade out shortly after a pause and come back on tap, so a paused video
+can actually be read.
+
+- New `pausedAutoHideControlsMs`, default `2000`. Set it to `0` for the old
+  behaviour of keeping the controls up for as long as playback is paused.
+- Applies to the online and offline players alike. The offline player also
+  clears its centre play glyph, which previously stayed put, so the frame is
+  completely unobstructed.
+- **Playback that has *ended* still keeps its controls**, so the replay button
+  stays reachable.
+- Auto-hide never applies before the first play, mid-scrub, or while the speed
+  or captions menu is open.
 
 ### No longer depends on Material
 

@@ -475,6 +475,9 @@ $captionControl
 const SOURCE      = 'nirmaan-youtube-windows';
 const SEEK_STEP   = 10;
 const AUTO_HIDE   = 3000;
+// Paused playback clears the controls sooner, so the frame stays readable.
+// 0 keeps them up for as long as playback is paused.
+const PAUSED_AUTO_HIDE = 2000;
 
 /* ── Elements ──────────────────────────────────────────────────────────────── */
 const vid         = document.getElementById('vid');
@@ -512,6 +515,9 @@ const zoneRight   = document.getElementById('zone-right');
 /* ── State ─────────────────────────────────────────────────────────────────── */
 let ctrlVisible    = true;
 let hideTimer      = null;
+// Auto-hide while paused applies only to a deliberate pause, never to the
+// not-yet-started state — the play button has to survive until it is used.
+let hasPlayed      = false;
 let seekFlashTimer = null;
 let isScrubbing    = false;
 let isFullscreen   = false;
@@ -549,8 +555,8 @@ function reportState() {
 setInterval(() => { if (!vid.paused) reportState(); }, 500);
 
 /* ── Video events ───────────────────────────────────────────────────────────── */
-vid.addEventListener('play',     () => { syncPlayBtn(); reportState(); });
-vid.addEventListener('pause',    () => { syncPlayBtn(); revealControls(false); reportState(); });
+vid.addEventListener('play',     () => { hasPlayed = true; syncPlayBtn(); revealControls(true); reportState(); });
+vid.addEventListener('pause',    () => { syncPlayBtn(); revealControls(true); reportState(); });
 vid.addEventListener('ended',    () => { syncPlayBtn(); revealControls(false); reportState(); });
 vid.addEventListener('seeked',   () => reportState());
 vid.addEventListener('canplay',  () => reportState());
@@ -605,16 +611,32 @@ function revealControls(autoHide) {
   ctrlVisible = true;
   [controls, topBar].forEach(el => el.classList.remove('hidden'));
   [scrimTop, scrimBot].forEach(el => el.classList.remove('scrim-hidden'));
+  syncPlayBtn();                 // restores the centre icon hideControls() cleared
   clearTimeout(hideTimer);
-  if (autoHide && !vid.paused) {
-    hideTimer = setTimeout(hideControls, AUTO_HIDE);
+  if (!autoHide) return;
+
+  // Playback that has ended keeps its controls, so replay stays reachable.
+  if (vid.ended) return;
+
+  let delay = AUTO_HIDE;
+  if (vid.paused) {
+    if (!hasPlayed || PAUSED_AUTO_HIDE <= 0) return;
+    delay = PAUSED_AUTO_HIDE;
   }
+  hideTimer = setTimeout(hideControls, delay);
 }
 
 function hideControls() {
+  // Never pull the controls out from under an open menu or an active scrub.
+  // The caption menu in particular does not clear the timer when it opens.
+  if (isScrubbing) return;
+  if (document.querySelector('#speed-menu.open, #cc-menu.open')) return;
+
   ctrlVisible = false;
   [controls, topBar].forEach(el => el.classList.add('hidden'));
   [scrimTop, scrimBot].forEach(el => el.classList.add('scrim-hidden'));
+  centerIcon.classList.add('hidden');  // leaves a completely clean frame
+  reportState();
 }
 
 /* ── Tap zones ──────────────────────────────────────────────────────────────── */
