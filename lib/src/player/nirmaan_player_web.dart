@@ -12,18 +12,22 @@ import '../parser/youtube_url_parser.dart';
 import '../html/nirmaan_youtube_html.dart';
 
 Widget buildPlatformYoutubePlayer({
+  Key? key,
   required String url,
   required NirmaanYoutubeController controller,
   required bool autoPlay,
   ValueChanged<bool>? onFullscreenChanged,
   String? localVideoPath,
   NirmaanPlayerIcons offlineIcons = const NirmaanPlayerIcons(),
+  Duration? resumeFrom,
 }) {
   return _NirmaanYoutubePlayerWeb(
+    key: key,
     url: url,
     controller: controller,
     autoPlay: autoPlay,
     onFullscreenChanged: onFullscreenChanged,
+    resumeFrom: resumeFrom,
   );
 }
 
@@ -33,11 +37,20 @@ class _NirmaanYoutubePlayerWeb extends StatefulWidget {
   final bool autoPlay;
   final ValueChanged<bool>? onFullscreenChanged;
 
+  /// Accepted for signature parity with the native players, but **not applied
+  /// here** — this implementation builds its iframe URL without a start
+  /// position. Web is not a declared platform for this package (see the
+  /// platform list in the README), so it is left unimplemented rather than
+  /// half-done. Wire it into the iframe `src` if Web is ever reinstated.
+  final Duration? resumeFrom;
+
   const _NirmaanYoutubePlayerWeb({
+    super.key,
     required this.url,
     required this.controller,
     required this.autoPlay,
     this.onFullscreenChanged,
+    this.resumeFrom,
   });
 
   @override

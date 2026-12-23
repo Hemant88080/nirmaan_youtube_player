@@ -1,7 +1,33 @@
 # 2.2.0
 
-**Download quality selection, closed captions, controls that clear off a paused
-frame, and a Material-free package.**
+**Fullscreen no longer restarts the video, plus download quality selection,
+closed captions, controls that clear off a paused frame, and a Material-free
+package.**
+
+### Fullscreen keeps your place
+
+Toggling fullscreen could restart the video from zero. The cause was outside the
+fullscreen code: `buildPlatformYoutubePlayer()` accepted no `Key`, so when a host
+app relaid out its tree in response to `onFullscreenChanged`, Flutter could not
+match the player to its previous element. It destroyed the `State` — and with it
+the local HTTP server and the WebView — then built a fresh page from the start.
+
+Fixed from both directions:
+
+- **`key` parameter.** Pass a `GlobalKey` and Flutter *moves* the existing
+  element instead of recreating it. Nothing is torn down, so the toggle is also
+  noticeably faster. See the example app.
+- **Automatic resume.** Even when the player *is* rebuilt, playback picks up
+  where it left off. The controller is owned by the host and outlives the
+  player's `State`, so the last reported position is read back and handed to the
+  new page. This needs no changes in your app.
+- New `resumeFrom` parameter to set the resume point explicitly, or
+  `Duration.zero` to always start from the beginning.
+
+A position at or past the end of the video is ignored, so a finished video still
+replays from the start rather than resuming at the end.
+
+Not applied on Web, which is not a declared platform for this package.
 
 ### Controls auto-hide while paused
 

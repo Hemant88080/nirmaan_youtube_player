@@ -395,6 +395,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // ── Player controller (ValueNotifier — plain Dart, no GetX) ──────────────
   final _playerController = NirmaanYoutubeController();
 
+  // Pass a GlobalKey if your app moves the player in the widget tree — which is
+  // what happens if you relayout or push a route when going fullscreen. Without
+  // it Flutter rebuilds the player from scratch: new local server, new WebView,
+  // reloaded page. The player resumes from the last known position either way,
+  // but with the key nothing is torn down at all.
+  final _playerKey = GlobalKey();
+
   // ── Download service ──────────────────────────────────────────────────────
   final _svc = NirmaanYoutubePlayer.downloadService;
   StreamSubscription? _downloadsSub;
@@ -564,6 +571,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           fit: StackFit.expand, // ← KEY FIX: forces player to fill full area
           children: [
             buildPlatformYoutubePlayer(
+              key: _playerKey,
               url: widget.video.youtubeUrl,
               controller: _playerController,
               autoPlay: true,

@@ -11,7 +11,7 @@ import 'package:nirmaan_youtube_player/src/html/nirmaan_youtube_html.dart';
 
 /// The config has five required fields that are irrelevant here; this keeps the
 /// tests about auto-hide rather than about constructor boilerplate.
-NirmaanYoutubeHtmlConfig _config({int? pausedMs}) {
+NirmaanYoutubeHtmlConfig _config({int? pausedMs, int? startAt}) {
   return NirmaanYoutubeHtmlConfig(
     videoId: 'dQw4w9WgXcQ',
     autoPlay: false,
@@ -19,6 +19,7 @@ NirmaanYoutubeHtmlConfig _config({int? pausedMs}) {
     bridgeType: NirmaanYoutubeBridgeType.inAppWebView,
     fullscreenType: NirmaanYoutubeFullscreenType.nativeFlutter,
     pausedAutoHideControlsMs: pausedMs ?? 2000,
+    startAtSeconds: startAt ?? 0,
   );
 }
 
@@ -87,6 +88,23 @@ void main() {
     test('tracks whether playback has started', () {
       // Guards the "controls vanish before the first play" regression.
       expect(htmlFor(), contains('hasPlayed'));
+    });
+  });
+
+  group('resume position', () {
+    String htmlAt(int seconds) => buildNirmaanYoutubeHtml(
+          _config(startAt: seconds),
+        );
+
+    test('defaults to starting at 0', () {
+      expect(_config().startAtSeconds, 0);
+      expect(htmlAt(0), contains('start: 0,'));
+    });
+
+    test('a resume point reaches the IFrame playerVars', () {
+      // This is what stops a fullscreen relayout restarting the video: the
+      // rebuilt page is told where to begin.
+      expect(htmlAt(300), contains('start: 300,'));
     });
   });
 }

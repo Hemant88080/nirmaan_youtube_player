@@ -402,6 +402,44 @@ ValueListenableBuilder<NirmaanYoutubeValue>(
 )
 ```
 
+### Fullscreen and keeping your place
+
+The player handles rotation and system UI itself, so `onFullscreenChanged` is a
+**notification**, not a request for you to relayout. Apps that leave the player
+where it is need nothing from this section.
+
+If you *do* move the player — relaying out, or pushing a fullscreen route — pass
+a `GlobalKey` so Flutter moves the existing player instead of rebuilding it:
+
+```dart
+final _playerKey = GlobalKey();
+
+buildPlatformYoutubePlayer(
+  key: _playerKey,            // survives a relayout intact
+  url: video.youtubeUrl,
+  controller: _controller,
+  autoPlay: true,
+)
+```
+
+Without the key, a relayout destroys the player's state — local server, WebView
+and page included — and builds a new one. Playback still **resumes from the last
+known position** in that case, because the position is read back from your
+controller, so the video does not restart. The key simply avoids the teardown
+entirely, which is also faster.
+
+To control the resume point yourself:
+
+```dart
+buildPlatformYoutubePlayer(
+  resumeFrom: const Duration(minutes: 5),  // or Duration.zero to always restart
+  // ...
+)
+```
+
+A saved position at or past the end of the video is ignored, so a finished video
+replays from the beginning.
+
 ### Controls while paused
 
 Pausing hides the controls after a short delay so the frame is left

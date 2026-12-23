@@ -14,24 +14,28 @@ import '../html/nirmaan_youtube_html.dart';
 import 'nirmaan_offline_captions.dart';
 
 Widget buildPlatformYoutubePlayer({
+  Key? key,
   required String url,
   required NirmaanYoutubeController controller,
   required bool autoPlay,
   ValueChanged<bool>? onFullscreenChanged,
   String? localVideoPath,
   NirmaanPlayerIcons offlineIcons = const NirmaanPlayerIcons(),
+  Duration? resumeFrom,
 }) {
   if (!Platform.isWindows) {
     return const NirmaanPlayerMessage('Windows player only');
   }
 
   return _NirmaanYoutubePlayerWindows(
+    key: key,
     url: url,
     controller: controller,
     autoPlay: autoPlay,
     onFullscreenChanged: onFullscreenChanged,
     localVideoPath: localVideoPath,
     offlineIcons: offlineIcons,
+    resumeFrom: resumeFrom,
   );
 }
 
@@ -43,13 +47,22 @@ class _NirmaanYoutubePlayerWindows extends StatefulWidget {
   final String? localVideoPath;
   final NirmaanPlayerIcons offlineIcons;
 
+  /// Where a freshly built page should resume playback from.
+  ///
+  /// Pass `Duration.zero` to always start at the beginning. Left unset, the
+  /// player resumes from the last position the controller saw, which is what
+  /// keeps a fullscreen toggle from restarting the video.
+  final Duration? resumeFrom;
+
   const _NirmaanYoutubePlayerWindows({
+    super.key,
     required this.url,
     required this.controller,
     required this.autoPlay,
     this.onFullscreenChanged,
     this.localVideoPath,
     this.offlineIcons = const NirmaanPlayerIcons(),
+    this.resumeFrom,
   });
 
   @override
@@ -73,6 +86,17 @@ class _NirmaanYoutubePlayerWindowsState
   /// playback and for downloads saved without captions.
   List<NirmaanOfflineCaption> _captions = const [];
 
+  /// Second the next page load should seek to.
+  ///
+  /// Moving the player in the widget tree — which is what a host app does when
+  /// it relays out for fullscreen — destroys this State along with the local
+  /// server and the WebView, so the page is rebuilt from scratch. The
+  /// controller is owned by the host and outlives all of that, so the position
+  /// it last saw is read back here and handed to the new page.
+  ///
+  /// Cleared once the source changes: a different video starts at zero.
+  double _resumeAtSeconds = 0;
+
   @override
   void didUpdateWidget(covariant _NirmaanYoutubePlayerWindows oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -87,6 +111,7 @@ class _NirmaanYoutubePlayerWindowsState
   /// Caption files are rediscovered first: a different video has different
   /// tracks, and the reloaded page requests them as soon as it parses.
   Future<void> _reloadForNewSource() async {
+    _resumeAtSeconds = 0;
     _captions = await discoverOfflineCaptions(widget.localVideoPath);
     if (!mounted || _playerUrl == null) return;
     await _webController?.loadUrl(
@@ -106,6 +131,11 @@ class _NirmaanYoutubePlayerWindowsState
       seekTo: _seekTo,
       setPlaybackRate: _setPlaybackRate,
     );
+
+    // Read before the new page exists: once it loads it reports position 0 and
+    // overwrites the controller.
+    final resume = widget.resumeFrom ?? widget.controller.value.position;
+    _resumeAtSeconds = resume.inMilliseconds / 1000.0;
 
     _startLocalServer();
   }
@@ -240,6 +270,7 @@ class _NirmaanYoutubePlayerWindowsState
       NirmaanYoutubeHtmlConfig(
         videoId: videoId,
         autoPlay: widget.autoPlay,
+        startAtSeconds: _resumeAtSeconds.floor(),
         sourceName: 'nirmaan-youtube-windows',
         bridgeType: NirmaanYoutubeBridgeType.inAppWebView,
         fullscreenType: NirmaanYoutubeFullscreenType.nativeFlutter,
@@ -478,6 +509,8 @@ const AUTO_HIDE   = 3000;
 // Paused playback clears the controls sooner, so the frame stays readable.
 // 0 keeps them up for as long as playback is paused.
 const PAUSED_AUTO_HIDE = 2000;
+// Second to resume from; 0 starts at the beginning. See _resumeAtSeconds.
+const RESUME_AT = ${_resumeAtSeconds.toStringAsFixed(3)};
 
 /* ── Elements ──────────────────────────────────────────────────────────────── */
 const vid         = document.getElementById('vid');
@@ -553,6 +586,19 @@ function reportState() {
   }
 }
 setInterval(() => { if (!vid.paused) reportState(); }, 500);
+
+/* ── Resume ─────────────────────────────────────────────────────────────────── */
+// Runs once, before the first state report, so the page never announces 0 and
+// then jumps.
+function applyResume() {
+  if (RESUME_AT <= 0) return;
+  const d = vid.duration || 0;
+  // A position at or past the end is stale — let a finished video replay.
+  if (d > 0 && RESUME_AT < d - 0.5) { vid.currentTime = RESUME_AT; }
+}
+
+if (vid.readyState >= 1) { applyResume(); }
+else { vid.addEventListener('loadedmetadata', applyResume, { once: true }); }
 
 /* ── Video events ───────────────────────────────────────────────────────────── */
 vid.addEventListener('play',     () => { hasPlayed = true; syncPlayBtn(); revealControls(true); reportState(); });

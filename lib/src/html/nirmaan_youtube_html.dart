@@ -68,6 +68,15 @@ class NirmaanYoutubeHtmlConfig {
   final bool showFullscreenButton;
   final bool showDoubleTapSeekOverlay;
 
+  /// Second to begin playback at.
+  ///
+  /// Exists so a page that is rebuilt — which is what a fullscreen relayout
+  /// does to the host's widget tree — can resume instead of restarting. `0`
+  /// starts from the beginning.
+  ///
+  /// The IFrame API only accepts whole seconds here.
+  final int startAtSeconds;
+
   /// Behaviour.
   final int autoHideControlsMs;
 
@@ -130,6 +139,7 @@ class NirmaanYoutubeHtmlConfig {
     this.showSpeedButton = true,
     this.showFullscreenButton = true,
     this.showDoubleTapSeekOverlay = true,
+    this.startAtSeconds = 0,
     this.autoHideControlsMs = 3000,
     this.pausedAutoHideControlsMs = 2000,
     this.seekStepSeconds = 10,
@@ -1641,6 +1651,7 @@ if (command === 'fullscreen') {
   modestbranding: 1,
   rel: 0,
   iv_load_policy: 3,
+  start: ${config.startAtSeconds},
   cc_load_policy: ${config.showCaptions ? 1 : 0}${config.showCaptions && config.captionLanguage.isNotEmpty ? ",\n  cc_lang_pref: '${config.captionLanguage}'" : ''}
 },
         events: {
