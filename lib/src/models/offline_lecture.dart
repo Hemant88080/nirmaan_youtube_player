@@ -1,7 +1,7 @@
-// features/lecture_player/models/offline_lecture.dart
+// lib/src/models/offline_lecture.dart
 //
-// Simple plain-Dart model stored as JSON list in GetStorage.
-// No Hive, no code-gen. Replaces the unused DownloadedLecture Hive model.
+// Simple plain-Dart model persisted as a JSON list in the app documents
+// directory. No Hive, no code-gen.
 
 class OfflineLecture {
   final int lectureId;
@@ -14,6 +14,18 @@ class OfflineLecture {
   final String duration;
   final DateTime downloadedAt;
 
+  /// Quality this file was downloaded at, e.g. `"720p"`.
+  ///
+  /// Empty for records written before quality selection existed. Quality is
+  /// fixed at download time — playing a saved file cannot change it.
+  final String qualityLabel;
+
+  /// Language codes of caption tracks saved alongside this video.
+  ///
+  /// Each has a `<lectureId>.<code>.vtt` file next to the MP4. Empty when no
+  /// captions were requested or none were available.
+  final List<String> captionLanguages;
+
   const OfflineLecture({
     required this.lectureId,
     required this.courseId,
@@ -24,6 +36,8 @@ class OfflineLecture {
     required this.localPath,
     required this.duration,
     required this.downloadedAt,
+    this.qualityLabel = '',
+    this.captionLanguages = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -36,6 +50,8 @@ class OfflineLecture {
         'localPath': localPath,
         'duration': duration,
         'downloadedAt': downloadedAt.toIso8601String(),
+        'qualityLabel': qualityLabel,
+        'captionLanguages': captionLanguages,
       };
 
   factory OfflineLecture.fromJson(Map<String, dynamic> j) => OfflineLecture(
@@ -49,5 +65,12 @@ class OfflineLecture {
         duration: j['duration'] as String? ?? '--',
         downloadedAt: DateTime.tryParse(j['downloadedAt'] as String? ?? '') ??
             DateTime.now(),
+        // Both fields post-date the original schema, so records written by
+        // earlier versions simply have no entry for them.
+        qualityLabel: j['qualityLabel'] as String? ?? '',
+        captionLanguages: (j['captionLanguages'] as List?)
+                ?.whereType<String>()
+                .toList(growable: false) ??
+            const [],
       );
 }

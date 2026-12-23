@@ -2,11 +2,19 @@
 //
 // Manages offline downloads for YouTube lectures.
 // ─────────────────────────────────────────────────────────────────────────
-//  v2.0.0 — pure Dart internals:
-//    • GetX          → plain singleton + ReactiveList/ReactiveMap
-//    • GetStorage    → JSON metadata file (auto-migrates old GetStorage data)
-//    • Dio           → dart:io HttpClient (same headers/progress/cancel)
-//  The public API — every method, field name, and `.stream` — is unchanged.
+//  Internals are pure Dart: a plain singleton with ReactiveList/ReactiveMap,
+//  a JSON metadata file (auto-migrating pre-2.0.0 GetStorage data), and
+//  dart:io HttpClient for transfers.
+//
+//  Two invariants worth preserving:
+//
+//   • Transfers stage through a `<final>.part` file and are renamed onto the
+//     real path only after the last byte. A file at the real path is
+//     therefore always complete, which is what makes the "already
+//     downloaded?" fast path safe. Do not write to the final path directly.
+//
+//   • Browser-like request headers are required — the CDN rejects bare
+//     requests without them.
 //
 //  The typedef at the bottom keeps the old YoutubeDownloadService name
 //  working so existing app code does not need to change.
@@ -20,6 +28,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../models/nirmaan_caption_track.dart';
+import '../models/nirmaan_video_quality.dart';
 import '../models/offline_lecture.dart';
 import '../reactive/reactive_types.dart';
 import 'nirmaan_download_error.dart';
@@ -32,6 +42,19 @@ class _DownloadCancelledException implements Exception {
 /// Thrown internally when the stream manifest exposes nothing downloadable.
 class _NoStreamsException implements Exception {
   const _NoStreamsException();
+}
+
+/// Thrown internally when a video offers only silent, video-only streams and
+/// the caller did not opt into `allowVideoOnlyFallback`.
+class _NoAudioStreamException implements Exception {
+  const _NoAudioStreamException();
+}
+
+/// Thrown internally when `streamTag` names a variant the video does not have.
+class _UnknownStreamTagException implements Exception {
+  const _UnknownStreamTagException(this.tag);
+
+  final String tag;
 }
 
 /// Thrown internally when the CDN answers with a non-2xx status.
@@ -180,6 +203,105 @@ class NirmaanDownloadService {
   bool hasDownloadedSync(String lectureId) =>
       downloadedLecture(lectureId) != null;
 
+  // ── Discovery ─────────────────────────────────────────────────────────────
+
+  /// The download variants [youtubeUrl] actually offers, smallest first.
+  ///
+  /// Use this to show real choices in your UI rather than fixed tiers, then
+  /// pass a chosen option's `tag` back as `streamTag`.
+  ///
+  /// **Quality ceiling:** YouTube publishes muxed streams (video and audio in
+  /// one file) only at low resolutions — often 360p. Higher resolutions exist
+  /// only as separate video-only and audio-only streams that would need an
+  /// FFmpeg-style muxer to combine, which this package does not bundle.
+  /// Options with `hasAudio == false` are silent video-only streams and are
+  /// listed after the muxed ones; downloading one requires
+  /// `allowVideoOnlyFallback: true`.
+  ///
+  /// Throws a [NirmaanDownloadError] describing the cause on failure.
+  Future<List<NirmaanStreamOption>> availableQualities(
+    String youtubeUrl,
+  ) async {
+    try {
+      final video = await _yt.videos.get(youtubeUrl);
+      final manifest = await _yt.videos.streamsClient.getManifest(video.id);
+
+      final options = <NirmaanStreamOption>[
+        ..._sortedByHeight(manifest.muxed).map(
+          (s) => NirmaanStreamOption(
+            tag: s.tag.toString(),
+            qualityLabel: s.qualityLabel,
+            width: s.videoResolution.width,
+            height: s.videoResolution.height,
+            bitsPerSecond: s.bitrate.bitsPerSecond,
+            sizeBytes: s.size.totalBytes,
+            hasAudio: true,
+          ),
+        ),
+        ..._sortedByHeight(manifest.videoOnly).map(
+          (s) => NirmaanStreamOption(
+            tag: s.tag.toString(),
+            qualityLabel: s.qualityLabel,
+            width: s.videoResolution.width,
+            height: s.videoResolution.height,
+            bitsPerSecond: s.bitrate.bitsPerSecond,
+            sizeBytes: s.size.totalBytes,
+            hasAudio: false,
+          ),
+        ),
+      ];
+
+      return options;
+    } catch (e) {
+      throw _classify(e);
+    }
+  }
+
+  /// The caption tracks [youtubeUrl] offers.
+  ///
+  /// Pass the `languageCode` of any you want saved as `captionLanguages` when
+  /// downloading. Returns an empty list when the video has no captions.
+  ///
+  /// Throws a [NirmaanDownloadError] describing the cause on failure.
+  Future<List<NirmaanCaptionTrack>> availableCaptions(
+    String youtubeUrl,
+  ) async {
+    try {
+      final video = await _yt.videos.get(youtubeUrl);
+      final manifest = await _yt.videos.closedCaptions.getManifest(video.id);
+
+      final seen = <String>{};
+      final tracks = <NirmaanCaptionTrack>[];
+
+      for (final track in manifest.tracks) {
+        final code = track.language.code;
+        // A language can appear once per format; one entry per language is
+        // all a caller needs.
+        if (!seen.add(code)) continue;
+        tracks.add(
+          NirmaanCaptionTrack(
+            languageCode: code,
+            languageName: track.language.name,
+            isAutoGenerated: track.isAutoGenerated,
+          ),
+        );
+      }
+
+      return tracks;
+    } catch (e) {
+      throw _classify(e);
+    }
+  }
+
+  static List<T> _sortedByHeight<T extends VideoStreamInfo>(
+    Iterable<T> streams,
+  ) {
+    return streams.toList()
+      ..sort(
+        (a, b) => a.videoResolution.height.compareTo(b.videoResolution.height),
+      );
+  }
+
   // ── Download ──────────────────────────────────────────────────────────────
 
   /// Starts (or joins an already-running) download for [youtubeUrl].
@@ -191,6 +313,19 @@ class NirmaanDownloadService {
   /// [lectureId] until the next attempt. When the download is *cancelled*,
   /// neither happens — cancellation is user intent, not a failure — so a null
   /// return with no recorded error means "cancelled".
+  ///
+  /// [quality] picks among the variants the video offers; [streamTag] (from
+  /// [availableQualities]) overrides it to request one exact variant. Quality
+  /// is fixed at download time — playing a saved file cannot change it.
+  ///
+  /// [allowVideoOnlyFallback] governs what happens when a video publishes no
+  /// muxed stream. It defaults to `false`, so the download fails with a clear
+  /// error rather than silently saving a **video-only stream that plays with
+  /// no sound**. Set it to `true` only if silent video is acceptable to you.
+  ///
+  /// [captionLanguages] saves caption tracks alongside the video, by language
+  /// code (see [availableCaptions]). Missing languages are skipped rather than
+  /// failing the download — the video matters more than its subtitles.
   Future<String?> downloadYoutubeVideo({
     required String youtubeUrl,
     required String lectureId,
@@ -202,6 +337,10 @@ class NirmaanDownloadService {
     required String duration,
     void Function(double)? onProgress,
     void Function(NirmaanDownloadError)? onError,
+    NirmaanVideoQuality quality = NirmaanVideoQuality.highest,
+    String? streamTag,
+    bool allowVideoOnlyFallback = false,
+    List<String> captionLanguages = const [],
   }) {
     final running = _runningDownloads[lectureId];
     if (running != null) return running;
@@ -217,6 +356,10 @@ class NirmaanDownloadService {
       duration: duration,
       onProgress: onProgress,
       onError: onError,
+      quality: quality,
+      streamTag: streamTag,
+      allowVideoOnlyFallback: allowVideoOnlyFallback,
+      captionLanguages: captionLanguages,
     );
 
     _runningDownloads[lectureId] = future;
@@ -234,6 +377,10 @@ class NirmaanDownloadService {
     required String duration,
     void Function(double)? onProgress,
     void Function(NirmaanDownloadError)? onError,
+    NirmaanVideoQuality quality = NirmaanVideoQuality.highest,
+    String? streamTag,
+    bool allowVideoOnlyFallback = false,
+    List<String> captionLanguages = const [],
   }) async {
     _setDownloading(lectureId, true);
     _setProgress(lectureId, 0, onProgress);
@@ -245,7 +392,10 @@ class NirmaanDownloadService {
     var startedTransfer = false;
 
     try {
-      // Already downloaded?
+      // Already downloaded? Re-registering must not discard what we already
+      // know about the saved file — its quality and captions still apply.
+      final known = downloadedLecture(lectureId);
+
       final existingPath = await getLocalPath(lectureId);
       if (existingPath != null) {
         _upsert(
@@ -259,6 +409,8 @@ class NirmaanDownloadService {
             localPath: existingPath,
             duration: duration,
             downloadedAt: DateTime.now(),
+            qualityLabel: known?.qualityLabel ?? '',
+            captionLanguages: known?.captionLanguages ?? const [],
           ),
         );
         _setProgress(lectureId, 1, onProgress);
@@ -284,6 +436,8 @@ class NirmaanDownloadService {
             localPath: filePath,
             duration: duration,
             downloadedAt: DateTime.now(),
+            qualityLabel: known?.qualityLabel ?? '',
+            captionLanguages: known?.captionLanguages ?? const [],
           ),
         );
         _setProgress(lectureId, 1, onProgress);
@@ -296,14 +450,13 @@ class NirmaanDownloadService {
       final video = await _yt.videos.get(youtubeUrl);
       final manifest = await _yt.videos.streamsClient.getManifest(video.id);
 
-      final StreamInfo streamInfo;
-      if (manifest.muxed.isNotEmpty) {
-        streamInfo = manifest.muxed.withHighestBitrate();
-      } else if (manifest.video.isNotEmpty) {
-        streamInfo = manifest.video.withHighestBitrate();
-      } else {
-        throw const _NoStreamsException();
-      }
+      final streamInfo = _selectStream(
+        manifest,
+        quality: quality,
+        streamTag: streamTag,
+        allowVideoOnlyFallback: allowVideoOnlyFallback,
+      );
+      final qualityLabel = streamInfo.qualityLabel;
 
       final cancelToken = _CancelToken();
       _cancelTokens[lectureId] = cancelToken;
@@ -329,6 +482,15 @@ class NirmaanDownloadService {
 
       await partFile.rename(filePath);
 
+      // Captions are a bonus, never a reason to fail a completed video.
+      final savedCaptions = captionLanguages.isEmpty
+          ? const <String>[]
+          : await _downloadCaptions(
+              videoId: video.id,
+              filePath: filePath,
+              languages: captionLanguages,
+            );
+
       _upsert(
         OfflineLecture(
           lectureId: lectureIdInt,
@@ -340,6 +502,8 @@ class NirmaanDownloadService {
           localPath: filePath,
           duration: duration,
           downloadedAt: DateTime.now(),
+          qualityLabel: qualityLabel,
+          captionLanguages: savedCaptions,
         ),
       );
       _setProgress(lectureId, 1, onProgress);
@@ -368,6 +532,111 @@ class NirmaanDownloadService {
       downloadProgress.remove(lectureId);
       downloadProgress.refresh();
     }
+  }
+
+  /// Chooses which variant to download.
+  ///
+  /// Muxed streams win outright — they carry audio. Video-only streams are
+  /// considered only when the caller opted in, because saving one produces a
+  /// silent file.
+  VideoStreamInfo _selectStream(
+    StreamManifest manifest, {
+    required NirmaanVideoQuality quality,
+    String? streamTag,
+    required bool allowVideoOnlyFallback,
+  }) {
+    final muxed = _sortedByHeight(manifest.muxed);
+    final List<VideoStreamInfo> videoOnly =
+        allowVideoOnlyFallback ? _sortedByHeight(manifest.videoOnly) : const [];
+
+    if (streamTag != null) {
+      for (final stream in [...muxed, ...videoOnly]) {
+        if (stream.tag.toString() == streamTag) return stream;
+      }
+      throw _UnknownStreamTagException(streamTag);
+    }
+
+    if (muxed.isNotEmpty) return _pickByQuality(muxed, quality);
+
+    if (!allowVideoOnlyFallback) {
+      // Before 2.2.0 this silently fell through to a video-only stream and
+      // produced a file that played with no sound.
+      throw manifest.videoOnly.isEmpty
+          ? const _NoStreamsException()
+          : const _NoAudioStreamException();
+    }
+
+    if (videoOnly.isEmpty) throw const _NoStreamsException();
+    return _pickByQuality(videoOnly, quality);
+  }
+
+  static T _pickByQuality<T>(List<T> sortedAscending, NirmaanVideoQuality q) {
+    switch (q) {
+      case NirmaanVideoQuality.lowest:
+        return sortedAscending.first;
+      case NirmaanVideoQuality.highest:
+        return sortedAscending.last;
+      case NirmaanVideoQuality.medium:
+        return sortedAscending[sortedAscending.length ~/ 2];
+    }
+  }
+
+  /// Saves the requested caption languages next to [filePath] as
+  /// `<name>.<code>.vtt`, and returns the codes actually written.
+  ///
+  /// YouTube can serve WebVTT directly, so tracks are stored verbatim with no
+  /// conversion. Individual failures are swallowed: a missing subtitle should
+  /// never invalidate a video that downloaded successfully.
+  Future<List<String>> _downloadCaptions({
+    required dynamic videoId,
+    required String filePath,
+    required List<String> languages,
+  }) async {
+    final saved = <String>[];
+
+    try {
+      final manifest = await _yt.videos.closedCaptions.getManifest(videoId);
+
+      for (final language in languages) {
+        try {
+          final matches = manifest.getByLanguage(
+            language,
+            format: ClosedCaptionFormat.vtt,
+          );
+          if (matches.isEmpty) continue;
+
+          // Prefer an author-supplied track over an auto-generated one.
+          final track = matches.firstWhere(
+            (t) => !t.isAutoGenerated,
+            orElse: () => matches.first,
+          );
+
+          final vtt = await _yt.videos.closedCaptions.getSubTitles(track);
+          if (vtt.trim().isEmpty) continue;
+
+          await File(captionPathFor(filePath, language))
+              .writeAsString(vtt, flush: true);
+          saved.add(language);
+        } catch (e) {
+          debugPrint('NirmaanDownloadService: caption "$language" failed: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('NirmaanDownloadService: caption manifest failed: $e');
+    }
+
+    return saved;
+  }
+
+  /// Where the caption file for [languageCode] lives, given a video path.
+  ///
+  /// `/…/42.mp4` + `en` → `/…/42.en.vtt`. The offline player derives caption
+  /// paths the same way, so the two stay in step without extra bookkeeping.
+  static String captionPathFor(String videoPath, String languageCode) {
+    final base = videoPath.endsWith('.mp4')
+        ? videoPath.substring(0, videoPath.length - 4)
+        : videoPath;
+    return '$base.$languageCode.vtt';
   }
 
   /// Streams [url] to [file] with browser-like headers, progress reporting,
@@ -531,9 +800,13 @@ class NirmaanDownloadService {
     final foundPath = await _findStoredPath(lectureId);
     if (foundPath != null) paths.add(foundPath);
 
+    final languages = item?.captionLanguages ?? const <String>[];
     for (final path in paths) {
       await _deleteIfExists(File(path));
       await _deleteIfExists(File('$path.part'));
+      for (final language in languages) {
+        await _deleteIfExists(File(captionPathFor(path, language)));
+      }
     }
 
     _remove(lectureId);
@@ -707,10 +980,27 @@ class NirmaanDownloadService {
   }
 
   NirmaanDownloadError _classify(Object error) {
+    if (error is NirmaanDownloadError) return error;
     if (error is _NoStreamsException) {
       return const NirmaanDownloadError(
         kind: NirmaanDownloadErrorKind.noStreamAvailable,
         message: 'This video exposes no downloadable stream.',
+      );
+    }
+    if (error is _NoAudioStreamException) {
+      return const NirmaanDownloadError(
+        kind: NirmaanDownloadErrorKind.noStreamAvailable,
+        message: 'This video publishes no stream containing audio. Saving it '
+            'would produce a silent file. Pass allowVideoOnlyFallback: true '
+            'if silent video is acceptable.',
+      );
+    }
+    if (error is _UnknownStreamTagException) {
+      return NirmaanDownloadError(
+        kind: NirmaanDownloadErrorKind.noStreamAvailable,
+        message: 'This video has no stream with tag "${error.tag}". Stream '
+            'tags come from availableQualities() and are per-video.',
+        cause: error,
       );
     }
     if (error is _HttpStatusException) {

@@ -1,3 +1,68 @@
+# 2.2.0
+
+**Download quality selection, closed captions, and a Material-free package.**
+
+### No longer depends on Material
+
+The package now imports `package:flutter/widgets.dart` instead of
+`package:flutter/material.dart`, which Flutter deprecated after 3.47 in favour
+of the standalone `material_ui` package.
+
+Rather than take on `material_ui` — a new dependency plus a Flutter SDK floor
+for every consumer — the handful of Material symbols in use were replaced:
+`Colors.black`/`Colors.white` became `Color` constants, and
+`CircularProgressIndicator` became a small built-in spinner.
+
+Two benefits beyond the deprecation: the package no longer pulls Material into
+apps built on Cupertino or a custom design system, and the duplicated
+error/placeholder surfaces across the player implementations are now one shared
+widget. No API change, and the `flutter: ">=3.16.0"` constraint is unchanged.
+
+### Quality
+
+- `downloadYoutubeVideo()` takes `quality:` (`highest` / `medium` / `lowest`)
+  and `streamTag:` to request one exact variant.
+- New `availableQualities(url)` returns the variants a video actually offers —
+  resolution, bitrate, file size, and whether the stream carries audio — so
+  your UI can show real choices instead of fixed tiers.
+- The chosen quality is recorded on `OfflineLecture.qualityLabel`.
+- **Quality ceiling, stated plainly:** YouTube publishes muxed streams (video
+  and audio together) only at low resolutions, often 360p. Higher resolutions
+  exist solely as separate video-only and audio-only streams, which would need
+  an FFmpeg-style muxer to combine. This package does not bundle one, so
+  `highest` means the best *muxed* stream a video offers.
+
+### Fixed: silent downloads
+
+When a video published no muxed stream, the download silently fell back to a
+**video-only stream and saved a file that plays with no sound**. That fallback
+is now opt-in through `allowVideoOnlyFallback:`, which defaults to `false`, so
+such a video fails with a clear explanation instead.
+
+**This changes existing behaviour.** A video that previously "downloaded"
+silently will now report an error. Pass `allowVideoOnlyFallback: true` to keep
+the old behaviour. Files already saved this way stay silent — delete and
+re-download them.
+
+### Captions
+
+- `availableCaptions(url)` lists a video's caption tracks.
+- `captionLanguages:` on `downloadYoutubeVideo()` saves tracks alongside the
+  video. YouTube serves WebVTT directly, so they are stored verbatim — no
+  conversion step and no new dependency. Languages that are missing are skipped
+  rather than failing the download.
+- The offline player gains a **CC menu**, styled to match the existing speed
+  menu, listing every saved language plus Off. It appears only when the video
+  has captions. Caption files are found by looking beside the video, so nothing
+  extra needs to be tracked.
+- Online playback gains `showCaptions` and `captionLanguage` on
+  `NirmaanYoutubeHtmlConfig`. Online runs inside YouTube's IFrame player, so
+  YouTube draws its own captions and they cannot be restyled.
+- `deleteDownload()` removes a video's caption files along with it.
+
+Caption logic lives in one shared module used by both native players, rather
+than being duplicated into each.
+
 # 2.1.0
 
 **Downloads now tell you why they failed, and can no longer leave a corrupt

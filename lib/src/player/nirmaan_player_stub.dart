@@ -3,10 +3,11 @@
 // Stub used on unsupported platforms.
 // Returns a plain black container so the app doesn't crash.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../controller/nirmaan_youtube_controller.dart';
 import '../html/nirmaan_player_icons.dart';
+import 'nirmaan_player_placeholders.dart';
 
 Widget buildPlatformYoutubePlayer({
   required String url,
@@ -16,13 +17,5 @@ Widget buildPlatformYoutubePlayer({
   String? localVideoPath,
   NirmaanPlayerIcons offlineIcons = const NirmaanPlayerIcons(),
 }) {
-  return const ColoredBox(
-    color: Colors.black,
-    child: Center(
-      child: Text(
-        'Unsupported platform',
-        style: TextStyle(color: Colors.white),
-      ),
-    ),
-  );
+  return const NirmaanPlayerMessage('Unsupported platform');
 }

@@ -14,6 +14,8 @@ A Flutter package for presenting YouTube embeds and locally stored video in a co
 - YouTube IFrame playback with custom HTML-based controls — no YouTube branding shown by default.
 - Local MP4 playback on all supported platforms.
 - Offline video manager for starting, cancelling, listing, and removing saved videos.
+- Download quality selection, with the real per-video options exposed to your UI.
+- Closed captions saved for offline use, with a CC menu in the offline player.
 - Playback controls for play, pause, seek, mute, speed, fullscreen, and progress.
 - `ValueNotifier`-based controller — plain Flutter patterns, nothing extra to learn.
 - Customisable offline-player icons and HTML player appearance.
@@ -37,7 +39,7 @@ Use this after the package has been published:
 
 ```yaml
 dependencies:
-  nirmaan_youtube_player: ^2.1.0
+  nirmaan_youtube_player: ^2.2.0
 ```
 
 ### From GitHub
@@ -190,6 +192,94 @@ buildPlatformYoutubePlayer(
   localVideoPath: localPath,
 );
 ```
+
+### Choose a download quality
+
+Ask the video what it offers, then let the user pick:
+
+```dart
+final options = await service.availableQualities(
+  'https://www.youtube.com/watch?v=YOUR_VIDEO_ID',
+);
+
+for (final option in options) {
+  debugPrint('${option.qualityLabel} • ${option.sizeLabel}');
+}
+
+await service.downloadYoutubeVideo(
+  // ...
+  streamTag: options.first.tag,
+);
+```
+
+Or take a tier and let the package match it to whatever exists:
+
+```dart
+await service.downloadYoutubeVideo(
+  // ...
+  quality: NirmaanVideoQuality.lowest, // saves the user's data
+);
+```
+
+`NirmaanVideoQuality` is `highest`, `medium`, or `lowest`. Tiers map onto the
+variants that video actually has, so `highest` on a video published only at
+360p means 360p — not an error. Quality is fixed at download time; playing a
+saved file cannot change it. The label is kept on `OfflineLecture.qualityLabel`.
+
+> **Quality ceiling.** YouTube publishes muxed streams — video and audio in one
+> file — only at low resolutions, frequently 360p. Everything at 1080p and above
+> exists solely as separate video-only and audio-only streams that must be
+> merged with an FFmpeg-style muxer. This package deliberately does not bundle
+> one, so `highest` means *the best muxed stream this video offers*. Use
+> `availableQualities()` to show your users what is genuinely on offer.
+
+**Silent-video protection.** Some videos publish no muxed stream at all. Saving
+their video-only stream produces a file that plays with no sound, so the
+download fails instead, with an error explaining why. If silent video is
+genuinely acceptable, opt in:
+
+```dart
+await service.downloadYoutubeVideo(
+  // ...
+  allowVideoOnlyFallback: true,
+);
+```
+
+### Download captions
+
+```dart
+final tracks = await service.availableCaptions(
+  'https://www.youtube.com/watch?v=YOUR_VIDEO_ID',
+);
+
+await service.downloadYoutubeVideo(
+  // ...
+  captionLanguages: ['en', 'hi'],
+);
+```
+
+Saved captions appear automatically in the offline player as a **CC menu**
+beside the speed control, listing each language plus Off. There is nothing to
+wire up — the player finds caption files sitting next to the video.
+
+Requested languages that a video does not have are skipped rather than failing
+the download, and `deleteDownload()` removes caption files along with the video.
+`OfflineLecture.captionLanguages` lists what was saved.
+
+For **online** playback, captions come from YouTube's own IFrame player:
+
+```dart
+buildNirmaanYoutubeHtml(
+  NirmaanYoutubeHtmlConfig(
+    // ...
+    showCaptions: true,
+    captionLanguage: 'en',
+  ),
+);
+```
+
+YouTube renders those itself, so they cannot be restyled — unlike the offline
+player's captions, which are yours.
 
 ### Handle download failures
 
@@ -450,6 +540,8 @@ final html = buildNirmaanYoutubeHtml(
 | `NirmaanYoutubeController` | Sends playback commands and exposes `NirmaanYoutubeValue`. |
 | `NirmaanDownloadService` | Starts, tracks, cancels, lists, and removes offline downloads. |
 | `NirmaanDownloadError` / `NirmaanDownloadErrorKind` | Describes why a download failed, and whether retrying is worthwhile. |
+| `NirmaanVideoQuality` / `NirmaanStreamOption` | Selects a download quality, and describes the variants a video offers. |
+| `NirmaanCaptionTrack` | A caption track available for a video or saved offline. |
 | `OfflineLecture` | Model for persisted offline-video metadata. |
 | `extractYoutubeVideoId(url)` | Extracts a YouTube video ID from a supported URL format. |
 | `NirmaanPlayerIcons` | Replaces selected offline-player icons. |

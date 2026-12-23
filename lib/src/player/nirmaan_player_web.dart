@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:ui_web' as ui_web;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../controller/nirmaan_youtube_controller.dart';
 import '../html/nirmaan_player_icons.dart';

@@ -37,6 +37,12 @@ export 'src/html/nirmaan_player_icons.dart';
 // ── Offline data model ────────────────────────────────────────────────────────
 export 'src/models/offline_lecture.dart';
 
+// ── Download quality selection ───────────────────────────────────────────────
+export 'src/models/nirmaan_video_quality.dart';
+
+// ── Caption tracks ───────────────────────────────────────────────────────────
+export 'src/models/nirmaan_caption_track.dart';
+
 // ── Reactive collections used by NirmaanDownloadService ──────────────────────
 export 'src/reactive/reactive_types.dart';
 

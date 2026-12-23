@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:fullscreen_window/fullscreen_window.dart';
 
 import '../controller/nirmaan_youtube_controller.dart';
 import '../html/nirmaan_player_icons.dart';
+import 'nirmaan_player_placeholders.dart';
 import '../parser/youtube_url_parser.dart';
 import '../html/nirmaan_youtube_html.dart';
+import 'nirmaan_offline_captions.dart';
 
 Widget buildPlatformYoutubePlayer({
   required String url,
@@ -19,15 +22,7 @@ Widget buildPlatformYoutubePlayer({
   NirmaanPlayerIcons offlineIcons = const NirmaanPlayerIcons(),
 }) {
   if (!Platform.isWindows) {
-    return const ColoredBox(
-      color: Colors.black,
-      child: Center(
-        child: Text(
-          'Windows player only',
-          style: TextStyle(color: Colors.white),
-        ),
-      ),
-    );
+    return const NirmaanPlayerMessage('Windows player only');
   }
 
   return _NirmaanYoutubePlayerWindows(
@@ -74,15 +69,29 @@ class _NirmaanYoutubePlayerWindowsState
 
   bool get _isOffline => widget.localVideoPath != null;
 
+  /// WebVTT files found beside the current offline video. Empty for online
+  /// playback and for downloads saved without captions.
+  List<NirmaanOfflineCaption> _captions = const [];
+
   @override
   void didUpdateWidget(covariant _NirmaanYoutubePlayerWindows oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.localVideoPath != widget.localVideoPath &&
         _playerUrl != null) {
-      _webController?.loadUrl(
-        urlRequest: URLRequest(url: WebUri(_playerUrl!)),
-      );
+      unawaited(_reloadForNewSource());
     }
+  }
+
+  /// Reloads the page after the source changes.
+  ///
+  /// Caption files are rediscovered first: a different video has different
+  /// tracks, and the reloaded page requests them as soon as it parses.
+  Future<void> _reloadForNewSource() async {
+    _captions = await discoverOfflineCaptions(widget.localVideoPath);
+    if (!mounted || _playerUrl == null) return;
+    await _webController?.loadUrl(
+      urlRequest: URLRequest(url: WebUri(_playerUrl!)),
+    );
   }
 
   @override
@@ -103,6 +112,7 @@ class _NirmaanYoutubePlayerWindowsState
 
   Future<void> _startLocalServer() async {
     try {
+      _captions = await discoverOfflineCaptions(widget.localVideoPath);
       _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final port = _server!.port;
 
@@ -111,6 +121,38 @@ class _NirmaanYoutubePlayerWindowsState
         final path = request.uri.path;
 
         // ── Serve MP4 when offline ────────────────────────────────────────
+        // Serve a WebVTT caption track. Only languages discovered on disk are
+        // served, so a crafted path cannot reach outside the video's folder.
+        if (_isOffline &&
+            path.startsWith('/captions/') &&
+            path.endsWith('.vtt')) {
+          final code = path.substring('/captions/'.length, path.length - 4);
+
+          NirmaanOfflineCaption? track;
+          for (final caption in _captions) {
+            if (caption.languageCode == code) {
+              track = caption;
+              break;
+            }
+          }
+
+          final captionFile = track == null ? null : File(track.path);
+          if (captionFile == null || !await captionFile.exists()) {
+            response.statusCode = HttpStatus.notFound;
+            await response.close();
+            return;
+          }
+
+          response.headers.contentType =
+              ContentType('text', 'vtt', charset: 'utf-8');
+          response.headers.set('Access-Control-Allow-Origin', '*');
+          response.headers.set('Cache-Control', 'no-store');
+          response.contentLength = await captionFile.length();
+          await response.addStream(captionFile.openRead());
+          await response.close();
+          return;
+        }
+
         if (_isOffline && path == '/video.mp4') {
           final file = File(widget.localVideoPath!);
           if (!await file.exists()) {
@@ -221,6 +263,14 @@ class _NirmaanYoutubePlayerWindowsState
     final videoSrc = 'http://127.0.0.1:$port/video.mp4';
     final autoPlayJs = widget.autoPlay ? 'true' : 'false';
 
+    // Caption assets are built once here and interpolated into the page below.
+    // All four are empty strings when the video has no caption files, so the
+    // control simply does not render.
+    final captionCss = buildOfflineCaptionCss();
+    final captionTracks = buildOfflineCaptionTracks(_captions, port);
+    final captionControl = buildOfflineCaptionControl(_captions);
+    final captionJs = buildOfflineCaptionJs(_captions);
+
     final ic = widget.offlineIcons;
     const dRewind =
         '<svg width="22" height="22" viewBox="0 0 24 24" fill="white"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="14" text-anchor="middle" font-size="6" font-weight="700" fill="white">10</text></svg>';
@@ -325,6 +375,7 @@ video{width:100%;height:100%;object-fit:contain;background:#000;outline:none;poi
 .sp-item.active{color:#9D97FF;}
 .sp-dot{width:6px;height:6px;border-radius:50%;background:#6C63FF;opacity:0;}
 .sp-item.active .sp-dot{opacity:1;}
+$captionCss
 </style>
 </head>
 <body>
@@ -333,6 +384,7 @@ video{width:100%;height:100%;object-fit:contain;background:#000;outline:none;poi
     controlsList="nodownload nofullscreen noremoteplayback"
     disablePictureInPicture
     oncontextmenu="return false">
+    $captionTracks
   </video>
 
   <!-- Gradient scrims -->
@@ -405,6 +457,7 @@ video{width:100%;height:100%;object-fit:contain;background:#000;outline:none;poi
         </div>
       </div>
 
+$captionControl
       <!-- Fullscreen -->
       <button class="btn" id="btn-fs" title="Fullscreen">
         $icFsEnter
@@ -723,6 +776,7 @@ function fmt(s) {
 syncPlayBtn();
 syncMute();
 revealControls(true);
+$captionJs
 })();
 </script>
 </body>
@@ -804,30 +858,11 @@ revealControls(true);
   @override
   Widget build(BuildContext context) {
     if (_errorMessage != null) {
-      return ColoredBox(
-        color: Colors.black,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Text(
-              _errorMessage!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ),
-      );
+      return NirmaanPlayerMessage(_errorMessage!);
     }
 
     if (_playerUrl == null) {
-      return const ColoredBox(
-        color: Colors.black,
-        child: Center(child: CircularProgressIndicator(color: Colors.white)),
-      );
+      return const NirmaanPlayerLoading();
     }
 
     return InAppWebView(

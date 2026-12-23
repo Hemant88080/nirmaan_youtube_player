@@ -28,6 +28,21 @@ class NirmaanYoutubeHtmlConfig {
   /// cover = tries to fill more screen area.
   final NirmaanYoutubeFitMode fitMode;
 
+  /// Whether YouTube shows closed captions from the start.
+  ///
+  /// Online playback runs inside YouTube's IFrame player, so YouTube renders
+  /// its own captions — the package cannot restyle them. This only asks for
+  /// them to be on. Videos with no caption track ignore it.
+  ///
+  /// The offline player is separate: it uses caption files saved at download
+  /// time and gives them a CC menu of its own.
+  final bool showCaptions;
+
+  /// Preferred caption language as a BCP-47 code, e.g. `"en"` or `"hi"`.
+  ///
+  /// Empty leaves the choice to YouTube. Ignored unless [showCaptions] is set.
+  final String captionLanguage;
+
   /// Branding / labels.
   final String brandText;
   final String courseTitle;
@@ -82,6 +97,8 @@ class NirmaanYoutubeHtmlConfig {
     required this.bridgeType,
     required this.fullscreenType,
     this.fitMode = NirmaanYoutubeFitMode.contain,
+    this.showCaptions = false,
+    this.captionLanguage = '',
     this.brandText = '',
     this.courseTitle = '',
     this.watermarkText = '',
@@ -1598,7 +1615,7 @@ if (command === 'fullscreen') {
   modestbranding: 1,
   rel: 0,
   iv_load_policy: 3,
-  cc_load_policy: 0
+  cc_load_policy: ${config.showCaptions ? 1 : 0}${config.showCaptions && config.captionLanguage.isNotEmpty ? ",\n  cc_lang_pref: '${config.captionLanguage}'" : ''}
 },
         events: {
           onReady: function() {
